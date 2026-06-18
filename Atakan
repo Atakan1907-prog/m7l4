@@ -1,0 +1,248 @@
+# --- KÜTÜPHANELERİ İÇERİ AKTARMA ---
+# "import" bir kütüphaneyi (hazır kod paketini) programımıza dahil etmemizi sağlar.
+
+import sounddevice as sd
+# sounddevice: bilgisayarın mikrofonundan ses kaydı yapmamızı sağlayan kütüphane.
+# "as sd" diyerek kütüphaneye kısa bir takma ad (sd) verdik, böylece her yerde uzun ismini yazmayız.
+
+import scipy.io.wavfile as wav
+# scipy.io.wavfile: kaydettiğimiz sesi .wav dosyası olarak diske yazmamızı sağlar.
+# "as wav" ile bu kütüphaneye de kısa bir ad verdik.
+
+import speech_recognition as sr
+# speech_recognition: ses dosyasındaki konuşmayı yazıya çeviren (konuşma tanıma) kütüphane.
+
+from googletrans import Translator
+# googletrans kütüphanesinden sadece "Translator" sınıfını alıyoruz.
+# Translator, bir kelimeyi bir dilden başka bir dile çevirmemizi sağlar.
+
+import random
+# random: rastgele işlemler yapmamızı sağlar (örneğin listeyi karıştırmak).
+
+import time
+# time: programın belirli bir süre durmasını (bekletilmesini) sağlar.
+
+
+# === Ayarlamalar ===
+# Burada programın genel ayarlarını, yani sabit değerleri (değişkenleri) tanımlıyoruz.
+
+sample_rate = 44100
+# sample_rate (örnekleme hızı): saniyede kaç ses örneği alınacağını belirtir.
+# 44100, CD kalitesinde ses için standart bir değerdir.
+
+base_duration = {"kolay": 6, "orta": 5, "zor": 4, "cok_zor": 3}  # başlangıç süreleri
+# duration: oyuncunun konuşması için kaç saniye kayıt yapılacağını belirler.
+
+max_errors = 3
+# max_errors: oyuncuya verilecek maksimum yanlış hakkı. Bu sayıya ulaşılınca oyun biter.
+
+skor = 0
+# skor: oyuncunun doğru bildiği kelime sayısını tutan değişken. Başlangıçta 0.
+
+errors = 0
+# errors: oyuncunun yaptığı hata sayısını tutan değişken. Başlangıçta 0.
+
+
+# === Seviyelere göre kelimeler ===
+# Bir "sözlük" (dictionary) oluşturuyoruz. Sözlük, "anahtar: değer" çiftlerinden oluşur.
+# Burada anahtarlar zorluk seviyeleri ("kolay", "orta", "zor"),
+# değerler ise o seviyeye ait Türkçe kelimelerin listesidir.
+
+seviyelere_göre_kelimeler = {
+    "kolay": ["kedi", "çizmek", "elma", "merhaba", "at", "top", "oyuncu"],
+    "orta": ["muz", "okul", "arkadaş", "pencere", "sarı", "kaplumbağa", "klavye", "dosya"],
+    "zor": ["halı", "başarı", "bilgi", "halı", "ayna", "ekran"],
+    "cok_zor": ["algoritma", "senkronizasyon", "küreselleşme", "sürdürülebilirlik", "ilk yardım", "değerlendirme"]
+}
+
+
+# === Araçların başlatılması ===
+# Konuşma tanıma ve çeviri için kullanacağımız nesneleri (araçları) oluşturuyoruz.
+
+recognizer = sr.Recognizer()
+# recognizer: speech_recognition kütüphanesinin konuşmayı yazıya çeviren aracı.
+
+translator = Translator()
+# translator: googletrans kütüphanesinin çeviri yapan aracı.
+
+
+# === Skora göre geri bildirim ===
+# Burada kendi fonksiyonumuzu tanımlıyoruz.
+# Fonksiyon: belirli bir işi yapan ve istediğimiz zaman çağırabileceğimiz kod bloğudur.
+
+def geri_bildirim(skor, toplam):
+    # Bu fonksiyon iki parametre alır: oyuncunun skoru ve toplam kelime sayısı.
+
+    oran = skor / toplam
+    # oran: doğru bilinen kelimelerin tüm kelimelere bölümü (örneğin 4/5 = 0.8).
+
+    if oran == 1:
+        # Eğer oran tam 1 ise (yani %100 doğru), tebrik mesajı döndür.
+        return "🏆 Mükemmel! Tüm kelimeleri doğru telaffuz ettin!"
+    elif oran >= 0.7:
+        # Eğer oran 0.7 (yüzde 70) veya daha fazlaysa bu mesajı döndür.
+        return "🎉 Çok iyi! Az daha pratikle harika olacaksın."
+    elif oran >= 0.4:
+        # Eğer oran 0.4 (yüzde 40) veya daha fazlaysa bu mesajı döndür.
+        return "👍 İyi gidiyorsun, biraz daha pratik yapmalısın."
+    else:
+        # Hiçbiri sağlanmazsa (oran 0.4'ten küçükse) bu mesajı döndür.
+        return "💪 Üzülme, pratik yaptıkça gelişeceksin. Tekrar dene!"
+
+
+# === Ana program ===
+print("🎮 'Doğru Konuş' oyununa hoş geldiniz!")
+# Ekrana hoş geldin mesajı yazdırıyoruz.
+
+oyna = "e"
+# oyna: oyuncunun tekrar oynamak isteyip istemediğini tutan değişken.
+# Başlangıçta "e" (evet) olarak ayarladık, böylece döngü en az bir kez çalışır.
+
+while oyna == "e":
+    # "while" döngüsü: oyna değişkeni "e" olduğu sürece içindeki kod tekrar tekrar çalışır.
+    # Bu sayede oyuncu isterse oyunu baştan baştan oynayabilir.
+
+    skor = 0
+    errors = 0
+    # Her yeni oyunda skor ve hata sayısını sıfırlıyoruz.
+
+    # === Zorluk seçimi ===
+    print("\nZorluk seviyesini seçin: kolay / orta / zor / cok_zor")
+    # "\n" yeni bir satıra geçmek için kullanılır (alt satıra atlar).
+
+    level = input(">>> ").strip().lower()
+    # input(): kullanıcıdan klavyeden veri alır.
+    # .strip(): yazılan metnin başındaki ve sonundaki boşlukları siler.
+    # .lower(): yazılan metni tamamen küçük harfe çevirir (örneğin "KOLAY" -> "kolay").
+
+    while level not in seviyelere_göre_kelimeler:
+        # Eğer kullanıcı geçersiz bir seviye yazdıysa (sözlükte yoksa) bu döngü çalışır.
+        print("❗ Seviye bulunamadı. Tekrar deneyin.")
+        level = input(">>> ").strip().lower()
+        # Kullanıcıdan doğru bir seviye yazana kadar tekrar tekrar sorulur.
+
+    duration = base_duration[level]
+    kelime_list = seviyelere_göre_kelimeler[level][:]
+    # Seçilen seviyeye ait kelime listesini alıyoruz.
+    # [:] kullanarak listenin bir KOPYASINI alıyoruz, böylece orijinal sözlük değişmez.
+
+    random.shuffle(kelime_list)
+    # random.shuffle(): listedeki kelimelerin sırasını rastgele karıştırır.
+    # Böylece her oyunda kelimeler farklı sırada gelir.
+
+    toplam_kelime = len(kelime_list)
+    # len(): bir listenin eleman sayısını verir. Burada toplam kelime sayısını saklıyoruz.
+
+    print(f"\n🟢 Zorluk seviyesi: {level.capitalize()}")
+    # f-string (f"...") sayesinde {} içine değişken yazıp metne ekleyebiliriz.
+    # .capitalize(): kelimenin ilk harfini büyük yapar (örn. "kolay" -> "Kolay").
+
+    print("🧠 Türkçe bir kelime göreceksiniz. İngilizce çevirisini telaffuz etmeye çalışın.")
+
+    time.sleep(2)
+    # time.sleep(2): programı 2 saniye bekletir. Oyuncuya hazırlanması için süre verir.
+
+    # === Ana oyun döngüsü ===
+    for kelime in kelime_list:
+        # "for" döngüsü: kelime_list içindeki her kelime için aşağıdaki kodu sırayla çalıştırır.
+        # "kelime" değişkeni her döngüde listedeki bir sonraki kelimeyi tutar.
+
+        print(f"\n📣 Kelime: {kelime}")
+        print(f"⏳ Bu tur süreniz: {duration} saniye")
+        # Ekrana o anki Türkçe kelimeyi yazdırıyoruz.
+
+        # 🎙 Konuşma kaydı
+        print("🎙 Şimdi konuşun...")
+
+        recording = sd.rec(int(duration * sample_rate), samplerate=sample_rate, channels=1, dtype="int16")
+        # sd.rec(): mikrofonla ses kaydına başlar.
+        # int(duration * sample_rate): toplam kaç ses örneği kaydedileceğini hesaplar (4 saniye x 44100).
+        # channels=1: tek kanal (mono) ses kaydı.
+        # dtype="int16": sesin sayısal olarak nasıl saklanacağını belirtir.
+
+        sd.wait()
+        # sd.wait(): kayıt tamamlanana kadar programın bir sonraki satıra geçmesini bekletir.
+
+        wav.write("output.wav", sample_rate, recording)
+        # Kaydedilen sesi "output.wav" adında bir dosyaya kaydeder.
+
+        print("✅ Kayıt tamamlandı, tanımlanıyor...")
+
+        try:
+            # "try" bloğu: içindeki kodlardan biri hata verirse program çökmez,
+            # bunun yerine "except" bloklarına atlar.
+
+            with sr.AudioFile("output.wav") as source:
+                # "output.wav" dosyasını ses kaynağı (source) olarak açıyoruz.
+                audio = recognizer.record(source)
+                # Dosyadaki tüm sesi okuyup "audio" değişkenine kaydediyoruz.
+
+            tanimlanan = recognizer.recognize_google(audio, language="en").lower()
+            # recognize_google(): Google'ın servisini kullanarak sesi metne çevirir.
+            # language="en": konuşmanın İngilizce olduğunu belirtiyoruz.
+            # .lower(): sonucu küçük harfe çeviriyoruz (karşılaştırma kolay olsun diye).
+
+            print("📝 Şunu söylediniz:", tanimlanan)
+
+            ceviri = translator.translate(kelime, src="tr", dest="en").text.lower()
+            # translator.translate(): Türkçe kelimeyi İngilizceye çevirir.
+            # src="tr": kaynak dil Türkçe.
+            # dest="en": hedef dil İngilizce.
+            # .text: çeviri sonucundaki yazıyı alır.
+            # .lower(): küçük harfe çevirir.
+
+            print("🔤 Çeviri:", ceviri)
+
+            # Cevabı karşılaştırma (söylenenin içinde çeviri geçiyorsa doğru say)
+            if ceviri in tanimlanan or tanimlanan in ceviri:
+                # "in": bir metnin başka bir metnin içinde geçip geçmediğini kontrol eder.
+                # Örneğin "apple" kelimesi "an apple" içinde geçiyorsa True döner.
+                # Bu sayede oyuncu fazladan kelime söylese de doğru sayılır.
+
+                skor += 1
+                # skor += 1, skor = skor + 1 ile aynıdır. Skoru 1 artırır.
+
+                print("✅ Doğru! +1 puan")
+                duration = max(2, duration - 0.5)
+            else:
+                errors += 1
+                # Yanlış cevapta hata sayısını 1 artırıyoruz.
+
+                print(f"❌ Tam olarak değil. Beklenen: {ceviri}. Hatalar: {errors}/{max_errors}")
+                duration = max(2, duration - 0.5)
+
+            if errors >= max_errors:
+                # Eğer hata sayısı, izin verilen maksimum hataya ulaştıysa ya da geçtiyse:
+                print("\n💀 Oyun bitti. 3 hata yaptın.")
+                break
+                # "break": içinde bulunduğumuz "for" döngüsünü hemen sonlandırır.
+
+        except sr.UnknownValueError:
+            # Bu hata, konuşma hiç anlaşılamadığında oluşur (örneğin sessizlik kaydedildiyse).
+            errors += 1
+            print(f"😕 Konuşma tanınamadı. Hatalar: {errors}/{max_errors}")
+            if errors >= max_errors:
+                print("\n💀 Oyun bitti. 3 hata yaptın.")
+                break
+
+        except sr.RequestError as e:
+            # Bu hata, Google servisine bağlanırken bir sorun olduğunda oluşur
+            # (örneğin internet bağlantısı yoksa).
+            print(f"❗ Hizmet hatası: {e}")
+            break
+
+    # === Sonuçlar ===
+    print(f"\n🏁 Oyun bitti! Puanınız: {skor}/{toplam_kelime}")
+    # Oyuncunun kaç kelimeden kaçını doğru bildiğini gösteriyoruz.
+
+    print(geri_bildirim(skor, toplam_kelime))
+    # Daha önce tanımladığımız fonksiyonu çağırıyoruz ve dönen mesajı yazdırıyoruz.
+
+    print("\nTekrar oynamak ister misiniz? (e/h)")
+    oyna = input(">>> ").strip().lower()
+    # Kullanıcının cevabını "oyna" değişkenine kaydediyoruz.
+    # Eğer "e" yazarsa, while döngüsü tekrar başa döner ve oyun yeniden başlar.
+    # Başka bir şey yazarsa (örneğin "h"), döngü sona erer.
+
+print("\n👋 Oynadığınız için teşekkürler, görüşmek üzere!")
+# Döngü bittiğinde (oyuncu oynamak istemediğinde) bu mesaj yazdırılır ve program sona erer.
